@@ -1,0 +1,172 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>AI Reco • İçerik Tabanlı Öneri</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <button id="theme-toggle">🌞 Açık / 🌙 Karanlık</button>
+
+  <div class="container">
+    <header>
+      <div class="title">
+        <div class="logo">🎬</div>
+        <div>
+          <h1>AI Reco</h1>
+          <div class="subtitle">İçerik tabanlı öneri — TF‑IDF + Cosine</div>
+        </div>
+      </div>
+      <button class="btn secondary" id="btnClear">Temizle</button>
+    </header>
+
+    <div class="split">
+      <section class="card">
+        <h2 style="margin:0 0 10px;font-size:16px">Başlığa göre öner</h2>
+        <div class="row">
+          <input id="titleInput" class="input" placeholder="Örn: Inception" />
+          <button class="btn" id="btnTitle">Önerileri Getir</button>
+        </div>
+        <div class="controls">
+          <label for="k1" class="hint">Top‑K:</label>
+          <select id="k1" class="select">
+            <option>3</option><option selected>5</option><option>8</option><option>10</option>
+          </select>
+        </div>
+        <div id="titleStatus" class="status"></div>
+        <ul id="titleResults" class="results"></ul>
+      </section>
+
+      <section class="card">
+        <h2 style="margin:0 0 10px;font-size:16px">Metin/etiket ile öner</h2>
+        <div class="row">
+          <input id="textInput" class="input" placeholder="Örn: space science adventure" />
+          <button class="btn" id="btnText">Önerileri Getir</button>
+        </div>
+        <div class="controls">
+          <label for="k2" class="hint">Top‑K:</label>
+          <select id="k2" class="select">
+            <option>3</option><option selected>5</option><option>8</option><option>10</option>
+          </select>
+        </div>
+        <div id="textStatus" class="status"></div>
+        <ul id="textResults" class="results"></ul>
+      </section>
+    </div>
+
+    <footer>
+      <div>Made with ❤️ by Tuana Ozkan — <span class="hint">Flask • Python • TF‑IDF</span></div>
+    </footer>
+  </div>
+
+  <script>
+    window.onload = () => {
+      const $ = (sel) => document.querySelector(sel);
+
+      const createLi = (r) => {
+        const li = document.createElement('li');
+        li.className = 'result';
+        li.innerHTML = `
+          <div>
+            <h3>${r.title} <span class="badge">${r.type}</span></h3>
+            <div class="meta">${r.genres || ''}</div>
+          </div>
+          <div class="meta">score: ${Number(r.score||0).toFixed(3)}</div>
+        `;
+        return li;
+      };
+
+      async function fetchJSON(url, opts = {}) {
+        const res = await fetch(url, opts);
+        if (!res.ok) throw new Error('Sunucu hatası');
+        return await res.json();
+      }
+
+      function setStatus(el, text, kind) {
+        el.textContent = text;
+        el.className = `status ${kind || ''}`;
+      }
+
+      async function onTitle() {
+        const q = $('#titleInput').value.trim();
+        const k = $('#k1').value;
+        const status = $('#titleStatus');
+        const list = $('#titleResults');
+        list.innerHTML = '';
+        if (!q) {
+          setStatus(status, 'Lütfen bir başlık yaz.', 'warn');
+          return;
+        }
+        setStatus(status, 'Yükleniyor…', '');
+        try {
+          const data = await fetchJSON(`/api/reco/title?q=${encodeURIComponent(q)}&k=${k}`);
+          list.innerHTML = '';
+          if (!data.length) {
+            setStatus(status, 'Sonuç bulunamadı.', 'warn');
+            return;
+          }
+          data.forEach(r => list.appendChild(createLi(r)));
+          setStatus(status, `${data.length} sonuç bulundu`, 'ok');
+        } catch (e) {
+          setStatus(status, 'Bir hata oluştu.', 'err');
+        }
+      }
+
+      async function onText() {
+        const q = $('#textInput').value.trim();
+        const k = $('#k2').value;
+        const status = $('#textStatus');
+        const list = $('#textResults');
+        list.innerHTML = '';
+        if (!q) {
+          setStatus(status, 'Lütfen anahtar kelime yaz.', 'warn');
+          return;
+        }
+        setStatus(status, 'Yükleniyor…', '');
+        try {
+          const data = await fetchJSON('/api/reco/text', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ q, k })
+          });
+          list.innerHTML = '';
+          if (!data.length) {
+            setStatus(status, 'Sonuç bulunamadı.', 'warn');
+            return;
+          }
+          data.forEach(r => list.appendChild(createLi(r)));
+          setStatus(status, `${data.length} sonuç bulundu`, 'ok');
+        } catch (e) {
+          setStatus(status, 'Bir hata oluştu.', 'err');
+        }
+      }
+
+      $('#btnTitle').addEventListener('click', onTitle);
+      $('#btnText').addEventListener('click', onText);
+      $('#btnClear').addEventListener('click', () => {
+        $('#titleInput').value = ''; $('#textInput').value = '';
+        $('#titleResults').innerHTML = ''; $('#textResults').innerHTML = '';
+        $('#titleStatus').textContent = ''; $('#textStatus').textContent = '';
+      });
+      $('#titleInput').addEventListener('keydown', e => { if (e.key === 'Enter') onTitle(); });
+      $('#textInput').addEventListener('keydown', e => { if (e.key === 'Enter') onText(); });
+
+      // Tema geçişi
+      const toggleBtn = document.getElementById("theme-toggle");
+      const body = document.body;
+
+      toggleBtn.addEventListener("click", () => {
+        body.classList.toggle("dark-mode");
+        localStorage.setItem("theme", body.classList.contains("dark-mode") ? "dark" : "light");
+      });
+
+      if (localStorage.getItem("theme") === "dark") {
+        body.classList.add("dark-mode");
+      }
+    };
+  </script>
+</body>
+</html>
